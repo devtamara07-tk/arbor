@@ -1,0 +1,810 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Arbor</title>
+<meta name="description" content="Arbor turns a data tree into business documents. Pick a test report, a quote or a compliance checklist, change the fields, and watch the document and its JSON data redraw live. Sample company, invented numbers.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@500;700&display=swap">
+<style>
+/* Layout concept: a drafting table. Controls on the left, a paper sheet in the middle, the JSON tree that drives it on the right. */
+:root {
+  --bg: #EEF1F4;
+  --panel: #FFFFFF;
+  --ink: #16212B;
+  --muted: #566675;
+  --line: #D5DCE3;
+  --accent: #1F6F8B;
+  --accent-ink: #FFFFFF;
+  --accent-soft: #E1EFF4;
+  --good: #1F7A52;
+  --good-soft: #E3F3EA;
+  --bad: #B3362A;
+  --bad-soft: #FAE8E5;
+  --flash: #FFE9A3;
+  --code-bg: #F6F8FA;
+  --tree-key: #1F6F8B;
+  --tree-str: #2D7A4F;
+  --tree-num: #9A5B13;
+  --tree-bool: #7A4FA3;
+  --shadow: 0 1px 2px rgba(22,33,43,.08), 0 8px 28px rgba(22,33,43,.10);
+  --font-head: "Space Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --font-body: "Inter", -apple-system, "Segoe UI", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0F161C; --panel: #17212A; --ink: #E7EEF4; --muted: #9AABBA; --line: #2A3844;
+    --accent: #55B4D4; --accent-ink: #0B1920; --accent-soft: #1B3441;
+    --good: #5CC794; --good-soft: #173528; --bad: #F08A7D; --bad-soft: #3B1D1A;
+    --flash: #5A4A12; --code-bg: #121B22;
+    --tree-key: #67BCD8; --tree-str: #7FD1A0; --tree-num: #E3A860; --tree-bool: #C3A0E6;
+    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 28px rgba(0,0,0,.35);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0F161C; --panel: #17212A; --ink: #E7EEF4; --muted: #9AABBA; --line: #2A3844;
+  --accent: #55B4D4; --accent-ink: #0B1920; --accent-soft: #1B3441;
+  --good: #5CC794; --good-soft: #173528; --bad: #F08A7D; --bad-soft: #3B1D1A;
+  --flash: #5A4A12; --code-bg: #121B22;
+  --tree-key: #67BCD8; --tree-str: #7FD1A0; --tree-num: #E3A860; --tree-bool: #C3A0E6;
+  --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 28px rgba(0,0,0,.35);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink);
+  font-family: var(--font-body); font-size: 15px; line-height: 1.45;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 20px 32px;
+}
+.app { max-width: 1480px; margin: 0 auto; }
+h1, h2 { font-family: var(--font-head); margin: 0; letter-spacing: -.01em; text-wrap: balance; }
+h1 { font-size: 26px; line-height: 1.15; }
+h2 { font-size: 16px; }
+.sub { color: var(--muted); margin: 4px 0 0; max-width: 62ch; }
+.top { display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: flex-end; justify-content: space-between; margin-bottom: 16px; }
+.seg { display: inline-flex; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 3px; gap: 2px; max-width: 100%; }
+.seg button {
+  font: inherit; font-weight: 500; color: var(--muted); background: transparent; border: 0; border-radius: 8px;
+  min-height: 44px; padding: 0 14px; cursor: pointer;
+}
+.seg button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
+.seg button:focus-visible, .btn:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, .sw button:focus-visible, .step button:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+.grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: start; }
+.grid > * { min-width: 0; }
+.stage { order: -1; }
+@media (min-width: 720px) {
+  .grid { grid-template-columns: minmax(250px, 320px) minmax(0, 1fr); }
+  .stage { order: 0; }
+  .tree { grid-column: 1 / -1; }
+}
+@media (min-width: 1180px) {
+  .grid { grid-template-columns: minmax(260px, 310px) minmax(0, 1fr) minmax(280px, 350px); }
+  .tree { grid-column: auto; }
+}
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px 16px; }
+.grp { border-bottom: 1px solid var(--line); padding-bottom: 10px; margin-bottom: 12px; }
+.grp:last-of-type { border-bottom: 0; margin-bottom: 0; }
+summary { font-family: var(--font-head); font-weight: 700; font-size: 15px; min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.f { display: flex; flex-direction: column; gap: 4px; margin: 0 0 12px; font-size: 13px; color: var(--muted); font-weight: 500; }
+.f > span { display: block; }
+.f input, .f select {
+  font: inherit; font-size: 15px; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+  min-height: 44px; padding: 0 12px; width: 100%;
+}
+.f input[type="number"] { font-variant-numeric: tabular-nums; }
+.row2 { display: grid; grid-template-columns: 96px 1fr; gap: 12px; }
+.btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.btn {
+  font: inherit; font-weight: 600; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 44px; padding: 0 16px; border-radius: 8px; cursor: pointer;
+  background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent);
+}
+.btn.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+.btn:hover { filter: brightness(1.06); }
+.btn[disabled] { opacity: .55; cursor: wait; }
+.sw { display: flex; flex-wrap: wrap; gap: 8px; }
+.sw button { width: 44px; height: 44px; border-radius: 50%; border: 3px solid var(--panel); box-shadow: 0 0 0 1px var(--line); cursor: pointer; }
+.sw button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ink); }
+.testrow { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: end; margin-bottom: 12px; }
+.testrow .f { margin: 0; }
+.chip { display: inline-flex; align-items: center; justify-content: center; min-width: 56px; height: 44px; padding: 0 10px; border-radius: 8px; font-weight: 700; font-size: 12px; letter-spacing: .04em; }
+.chip.pass { background: var(--good-soft); color: var(--good); }
+.chip.fail { background: var(--bad-soft); color: var(--bad); }
+.chip.none { background: var(--bg); color: var(--muted); }
+.step { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; margin-bottom: 8px; }
+.step .nm { font-size: 14px; color: var(--ink); font-weight: 500; }
+.step .nm small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; }
+.stepper { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.stepper button { width: 44px; height: 44px; border: 0; background: transparent; color: var(--ink); font-size: 20px; cursor: pointer; border-radius: 8px; }
+.stepper output { min-width: 34px; text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; }
+.chk { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 8px 0; font-size: 14px; color: var(--ink); cursor: pointer; border-bottom: 1px solid var(--line); }
+.chk:last-child { border-bottom: 0; }
+.chk input { width: 22px; height: 22px; margin: 1px 0 0; flex: none; accent-color: var(--accent); }
+.chk small { display: block; color: var(--muted); font-size: 12px; }
+.note { color: var(--muted); font-size: 12.5px; margin: 8px 0 0; }
+.stagebar { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.stagebar span { color: var(--muted); font-size: 13px; font-weight: 500; }
+.paper-wrap { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: flex; justify-content: center; }
+.paper { width: 100%; max-width: 560px; background: #FFFFFF; box-shadow: var(--shadow); border-radius: 2px; line-height: 0; }
+.paper svg { width: 100%; height: auto; display: block; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.status { min-height: 1.4em; margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+.tree h2 { margin-bottom: 4px; }
+.tree .hint { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+.treebox {
+  position: relative;
+  background: var(--code-bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 0;
+  font-family: var(--font-mono); font-size: 12px; line-height: 1.55; max-height: min(74vh, 780px); overflow: auto;
+}
+@media (min-width: 720px) and (max-width: 1179px) { .treebox { max-height: 360px; } }
+.ln { padding: 0 12px 0 calc(12px + var(--d, 0) * 1.5ch); white-space: pre; transition: background-color 1.4s ease; }
+.ln.hit { background: var(--flash); transition: none; }
+.ln .k { color: var(--tree-key); }
+.ln .s { color: var(--tree-str); }
+.ln .n { color: var(--tree-num); }
+.ln .b { color: var(--tree-bool); }
+.ln .o { color: var(--ink); }
+.ln .pu { color: var(--muted); }
+.reset { margin-top: 14px; }
+@media (prefers-reduced-motion: reduce) { .ln { transition: none; } }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header class="top">
+    <div>
+      <h1>Arbor</h1>
+      <p class="sub">Data tree in, documents out. Change a field and the document builds itself. Sample company, invented numbers.</p>
+    </div>
+    <div class="seg" role="group" aria-label="Document type">
+      <button type="button" data-set="template" data-val="certificate">Test report</button>
+      <button type="button" data-set="template" data-val="quote">Quote</button>
+      <button type="button" data-set="template" data-val="checklist">Checklist</button>
+    </div>
+  </header>
+
+  <main class="grid">
+    <section class="panel controls" id="controls" aria-label="Fields"></section>
+
+    <section class="stage" aria-label="Document preview">
+      <div class="stagebar">
+        <span>Document language</span>
+        <div class="seg" role="group" aria-label="Document language">
+          <button type="button" data-set="language" data-val="en">English</button>
+          <button type="button" data-set="language" data-val="es">Español</button>
+        </div>
+      </div>
+      <div class="paper-wrap"><div class="paper" id="paper"></div></div>
+      <div class="actions">
+        <button type="button" class="btn" id="dlPdf">Download PDF</button>
+        <button type="button" class="btn ghost" id="dlJson">Download data (JSON)</button>
+      </div>
+      <p class="status" id="status" role="status" aria-live="polite"></p>
+    </section>
+
+    <aside class="panel tree" aria-label="Data tree">
+      <h2>Data tree</h2>
+      <p class="hint">The document on the left is drawn from this data. Change a field and its line lights up.</p>
+      <div class="treebox" id="tree"></div>
+    </aside>
+  </main>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  /* ---------- data ---------- */
+  var TODAY = new Date().toISOString().slice(0, 10);
+  var COLORS = ['#1F6F8B', '#2F4B9A', '#B2432F', '#2E7D5B', '#7A4FA3', '#C27C0E', '#222B33'];
+
+  function initial() {
+    return {
+      template: 'certificate',
+      language: 'en',
+      company: { name: 'Northfield Industrial Co.', address: '12 Harbour Road, Portville', email: 'sales@northfield.example' },
+      brand: { color: '#1F6F8B', logo: { mode: 'monogram', initials: 'NI', image: null } },
+      selectedProduct: 'P-40',
+      products: [
+        { id: 'P-40', name: 'Water pump', electrical: true, price: 420, tests: [
+          { name: 'Rated flow', unit: 'L/min', min: 38, max: null, value: 41.2 },
+          { name: 'Pressure test', unit: 'bar', min: 10, max: null, value: 12.5 },
+          { name: 'Temperature rise', unit: 'K', min: null, max: 65, value: 52 },
+          { name: 'Insulation resistance', unit: 'MΩ', min: 10, max: null, value: 84 }
+        ] },
+        { id: 'V-20', name: 'Ball valve', electrical: false, price: 85, tests: [
+          { name: 'Pressure test', unit: 'bar', min: 16, max: null, value: 20.1 },
+          { name: 'Leak rate', unit: 'mL/min', min: null, max: 0.5, value: 0.1 },
+          { name: 'Operating torque', unit: 'N·m', min: null, max: 12, value: 8.4 }
+        ] },
+        { id: 'S-10', name: 'Pressure sensor', electrical: true, price: 36, tests: [
+          { name: 'Accuracy', unit: '% FS', min: null, max: 0.5, value: 0.3 },
+          { name: 'Response time', unit: 'ms', min: null, max: 5, value: 3.2 },
+          { name: 'Insulation resistance', unit: 'MΩ', min: 100, max: null, value: 250 }
+        ] },
+        { id: 'B-5', name: 'Steel bracket', electrical: false, price: 7.5, tests: [
+          { name: 'Load test', unit: 'kN', min: 12, max: null, value: 15.3 },
+          { name: 'Coating thickness', unit: 'µm', min: 8, max: 20, value: 11 },
+          { name: 'Dimension tolerance', unit: 'mm', min: null, max: 0.2, value: 0.1 }
+        ] }
+      ],
+      customers: [
+        { id: 'c1', name: 'Bluewave Trading', country: 'Chile', contact: 'Marta Rojas' },
+        { id: 'c2', name: 'Sunrise Equipment', country: 'Vietnam', contact: 'Linh Tran' },
+        { id: 'c3', name: 'Delta Projects', country: 'Saudi Arabia', contact: 'Omar Haddad' }
+      ],
+      certificate: { number: 'TR-2026-0417', batch: 'B-26-118', quantity: 250, date: TODAY, signedBy: 'A. Moreno', signerTitle: 'Quality Manager' },
+      quote: { number: 'QT-2026-0142', date: TODAY, customer: 'c2', qty: { 'P-40': 10, 'V-20': 4, 'S-10': 0, 'B-5': 25 }, discountPct: 5, incoterm: 'FOB', payment: 'deposit30', validityDays: 30 },
+      checklist: { market: 'EU', done: ['eu1'] }
+    };
+  }
+
+  var TES = { 'Rated flow': 'Caudal nominal', 'Pressure test': 'Prueba de presión', 'Temperature rise': 'Aumento de temperatura', 'Insulation resistance': 'Resistencia de aislamiento', 'Leak rate': 'Tasa de fuga', 'Operating torque': 'Par de operación', 'Accuracy': 'Precisión', 'Response time': 'Tiempo de respuesta', 'Load test': 'Prueba de carga', 'Coating thickness': 'Espesor del recubrimiento', 'Dimension tolerance': 'Tolerancia dimensional' };
+  var PES = { 'Water pump': 'Bomba de agua', 'Ball valve': 'Válvula de bola', 'Pressure sensor': 'Sensor de presión', 'Steel bracket': 'Soporte de acero' };
+  var COUNTRY_ES = { 'Chile': 'Chile', 'Vietnam': 'Vietnam', 'Saudi Arabia': 'Arabia Saudita' };
+
+  var TXT = {
+    en: {
+      reportTitle: 'TEST REPORT', reportNo: 'Report no.', date: 'Date', product: 'Product', model: 'Model', batch: 'Batch', qty: 'Quantity', pcs: 'pcs',
+      test: 'Test', req: 'Requirement', result: 'Result', status: 'Status', pass: 'PASS', fail: 'FAIL',
+      allPass: 'All tests passed. This batch meets the stated requirements.',
+      someFail: 'One or more tests failed. This batch does not meet the stated requirements.',
+      incomplete: 'Some results are missing. The report is not complete.',
+      incompleteWord: 'OPEN', signedBy: 'Signed by',
+      sample: 'Sample document with invented data, for demonstration only.',
+      quoteTitle: 'QUOTATION', quoteNo: 'Quote no.', validUntil: 'Valid until', preparedFor: 'Prepared for', delivery: 'Delivery terms', paymentT: 'Payment',
+      item: 'Item', desc: 'Description', qtyShort: 'Qty', unitPrice: 'Unit price (USD)', amount: 'Amount (USD)', subtotal: 'Subtotal', discount: 'Discount', total: 'Total (USD)', noItems: 'No items selected yet.',
+      checkTitle: 'COMPLIANCE CHECKLIST', market: 'Market', progress: 'done', fromReport: 'Test report for this product passed (from the Test report tab)',
+      checkNote: 'Example list for demonstration. Check the current rules with the authority or the customer.',
+      days: 'days'
+    },
+    es: {
+      reportTitle: 'INFORME DE ENSAYO', reportNo: 'Informe n.º', date: 'Fecha', product: 'Producto', model: 'Modelo', batch: 'Lote', qty: 'Cantidad', pcs: 'uds',
+      test: 'Ensayo', req: 'Requisito', result: 'Resultado', status: 'Estado', pass: 'APROBADO', fail: 'RECHAZADO',
+      allPass: 'Todos los ensayos fueron aprobados. Este lote cumple los requisitos indicados.',
+      someFail: 'Uno o más ensayos fallaron. Este lote no cumple los requisitos indicados.',
+      incomplete: 'Faltan resultados. El informe no está completo.',
+      incompleteWord: 'ABIERTO', signedBy: 'Firmado por',
+      sample: 'Documento de ejemplo con datos inventados, solo para demostración.',
+      quoteTitle: 'COTIZACIÓN', quoteNo: 'Cotización n.º', validUntil: 'Válida hasta', preparedFor: 'Preparada para', delivery: 'Condiciones de entrega', paymentT: 'Pago',
+      item: 'Ref.', desc: 'Descripción', qtyShort: 'Cant.', unitPrice: 'Precio unit. (USD)', amount: 'Importe (USD)', subtotal: 'Subtotal', discount: 'Descuento', total: 'Total (USD)', noItems: 'Aún no hay productos seleccionados.',
+      checkTitle: 'LISTA DE CUMPLIMIENTO', market: 'Mercado', progress: 'completado', fromReport: 'El informe de ensayo de este producto fue aprobado (pestaña Informe)',
+      checkNote: 'Lista de ejemplo para demostración. Confirme las reglas vigentes con la autoridad o el cliente.',
+      days: 'días'
+    }
+  };
+  var INCO = { EXW: { en: 'Ex Works', es: 'En fábrica' }, FOB: { en: 'Free On Board', es: 'Franco a bordo' }, CIF: { en: 'Cost, Insurance and Freight', es: 'Costo, seguro y flete' } };
+  var PAY = { deposit30: { en: '30% deposit, balance before shipment', es: '30% de anticipo, saldo antes del envío' }, net30: { en: 'Net 30 days from invoice', es: 'Neto 30 días desde la factura' }, prepaid: { en: '100% before shipment', es: '100% antes del envío' } };
+  var MARKETS = { EU: { en: 'European Union', es: 'Unión Europea' }, US: { en: 'United States', es: 'Estados Unidos' }, TW: { en: 'Taiwan', es: 'Taiwán' }, SA: { en: 'Saudi Arabia', es: 'Arabia Saudita' } };
+  var RULES = {
+    EU: [
+      { id: 'eu1', en: 'EU Declaration of Conformity signed', es: 'Declaración UE de conformidad firmada' },
+      { id: 'eu2', en: 'CE marking on the product label', es: 'Marcado CE en la etiqueta del producto' },
+      { id: 'eu3', en: 'Technical file kept for 10 years', es: 'Expediente técnico conservado 10 años' },
+      { id: 'eu4', en: 'Operating manual in the local language', es: 'Manual de uso en el idioma local' },
+      { id: 'eu5', en: 'EMC and low-voltage test reports', es: 'Informes de ensayo EMC y baja tensión', elec: true }
+    ],
+    US: [
+      { id: 'us1', en: 'Listing by a recognized test lab (NRTL) where required', es: 'Certificación por un laboratorio reconocido (NRTL) cuando se exija' },
+      { id: 'us2', en: 'Country of origin marking', es: 'Marcado del país de origen' },
+      { id: 'us3', en: 'Safety labels and manual in English', es: 'Etiquetas de seguridad y manual en inglés' },
+      { id: 'us4', en: 'FCC statement for electronic parts', es: 'Declaración FCC para partes electrónicas', elec: true }
+    ],
+    TW: [
+      { id: 'tw1', en: 'BSMI registration where the product is regulated', es: 'Registro BSMI si el producto está regulado' },
+      { id: 'tw2', en: 'Label and manual in Traditional Chinese', es: 'Etiqueta y manual en chino tradicional' },
+      { id: 'tw3', en: 'Import documents ready (invoice, packing list)', es: 'Documentos de importación listos (factura, lista de empaque)' }
+    ],
+    SA: [
+      { id: 'sa1', en: 'Conformity certificate through the SABER platform', es: 'Certificado de conformidad en la plataforma SABER' },
+      { id: 'sa2', en: 'Label and manual in Arabic and English', es: 'Etiqueta y manual en árabe e inglés' },
+      { id: 'sa3', en: 'Import documents ready (invoice, packing list)', es: 'Documentos de importación listos (factura, lista de empaque)' },
+      { id: 'sa4', en: 'Electrical safety test report', es: 'Informe de ensayo de seguridad eléctrica', elec: true }
+    ]
+  };
+
+  var state = initial();
+  var prevMap = null;
+  var downloads = null;
+  var brandOpen = true;
+
+  /* ---------- helpers ---------- */
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function L() { return TXT[state.language]; }
+  function es() { return state.language === 'es'; }
+  function curProduct() { return state.products.filter(function (p) { return p.id === state.selectedProduct; })[0] || state.products[0]; }
+  function pname(p) { return (es() ? (PES[p.name] || p.name) : p.name) + ' ' + p.id; }
+  function tname(t) { return es() ? (TES[t.name] || t.name) : t.name; }
+  function num(n) { return String(Number(n)); }
+  function money(n) { return Number(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function setPath(obj, path, val) {
+    var p = path.split('.'), o = obj;
+    for (var i = 0; i < p.length - 1; i++) o = o[p[i]];
+    o[p[p.length - 1]] = val;
+  }
+  function getPath(obj, path) {
+    var p = path.split('.'), o = obj;
+    for (var i = 0; i < p.length; i++) o = o[p[i]];
+    return o;
+  }
+  function judge(t) {
+    if (t.value === null || t.value === '' || isNaN(t.value)) return 'none';
+    if (t.min !== null && t.value < t.min) return 'fail';
+    if (t.max !== null && t.value > t.max) return 'fail';
+    return 'pass';
+  }
+  function reqText(t) {
+    if (t.min !== null && t.max !== null) return num(t.min) + ' – ' + num(t.max) + ' ' + t.unit;
+    if (t.min !== null) return '≥ ' + num(t.min) + ' ' + t.unit;
+    return '≤ ' + num(t.max) + ' ' + t.unit;
+  }
+  function overall(p) {
+    var r = p.tests.map(judge);
+    if (r.indexOf('fail') >= 0) return 'fail';
+    if (r.indexOf('none') >= 0) return 'none';
+    return 'pass';
+  }
+  function addDays(iso, n) {
+    var d = new Date(iso + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + Number(n || 0));
+    return d.toISOString().slice(0, 10);
+  }
+  function checkItems() {
+    var p = curProduct();
+    var items = [{ id: 'auto', auto: true }];
+    RULES[state.checklist.market].forEach(function (r) { if (!r.elec || p.electrical) items.push(r); });
+    return items;
+  }
+  function isDone(it) { return it.auto ? overall(curProduct()) === 'pass' : state.checklist.done.indexOf(it.id) >= 0; }
+
+  /* ---------- SVG document ---------- */
+  var FONT = 'Helvetica, Arial, sans-serif';
+  var INK = '#1B2630', GREY = '#5B6B79', LIGHT = '#8696A4', RULE = '#DDE3E8';
+  function tx(x, y, s, o) {
+    o = o || {};
+    return '<text x="' + x + '" y="' + y + '" font-family="' + FONT + '" font-size="' + (o.size || 11) + '" font-weight="' + (o.weight || 400) +
+      '" fill="' + (o.fill || INK) + '" text-anchor="' + (o.anchor || 'start') + '"' + (o.spacing ? ' letter-spacing="' + o.spacing + '"' : '') + '>' + esc(s) + '</text>';
+  }
+  function wrap(s, n) {
+    var words = String(s).split(' '), lines = [], cur = '';
+    words.forEach(function (w) {
+      if ((cur + ' ' + w).trim().length > n) { lines.push(cur); cur = w; } else cur = (cur + ' ' + w).trim();
+    });
+    if (cur) lines.push(cur);
+    return lines;
+  }
+  function kv(x, y, lab, val) { return tx(x, y, lab.toUpperCase(), { size: 8, fill: LIGHT, spacing: .8 }) + tx(x, y + 16, val, { size: 12.5, weight: 600 }); }
+  function docHead() {
+    var c = state.brand.color, lg = state.brand.logo, s;
+    if (lg.mode === 'image' && lg.image) {
+      s = '<rect x="40" y="38" width="60" height="60" rx="8" fill="#fff" stroke="' + RULE + '"/>' +
+        '<image href="' + lg.image + '" xlink:href="' + lg.image + '" x="44" y="42" width="52" height="52" preserveAspectRatio="xMidYMid meet"/>';
+    } else {
+      s = '<rect x="40" y="38" width="60" height="60" rx="10" fill="' + c + '"/>' + tx(70, 76, (lg.initials || '').toUpperCase(), { size: 24, weight: 700, fill: '#fff', anchor: 'middle' });
+    }
+    s += tx(114, 60, state.company.name, { size: 16, weight: 700 });
+    s += tx(114, 76, state.company.address, { size: 10, fill: GREY });
+    s += tx(114, 90, state.company.email, { size: 10, fill: GREY });
+    s += '<line x1="40" y1="112" x2="555" y2="112" stroke="' + c + '" stroke-width="2"/>';
+    return s;
+  }
+  function docFoot(note) {
+    return '<line x1="40" y1="798" x2="555" y2="798" stroke="' + RULE + '"/>' + tx(40, 814, note || L().sample, { size: 8, fill: LIGHT }) + tx(555, 814, state.company.name, { size: 8, fill: LIGHT, anchor: 'end' });
+  }
+  function svgWrap(inner) {
+    return '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 595 842" width="595" height="842" role="img" aria-label="Document preview">' +
+      '<rect width="595" height="842" fill="#fff"/>' + inner + '</svg>';
+  }
+
+  function docCertificate() {
+    var l = L(), c = state.brand.color, p = curProduct(), ct = state.certificate;
+    var s = docHead();
+    s += tx(40, 150, l.reportTitle, { size: 22, weight: 700, fill: c, spacing: 1.5 });
+    s += tx(555, 140, l.reportNo + ' ' + ct.number, { size: 10.5, weight: 600, anchor: 'end' });
+    s += tx(555, 156, l.date + ': ' + ct.date, { size: 10.5, fill: GREY, anchor: 'end' });
+    s += kv(40, 190, l.product, pname(p)) + kv(310, 190, l.model, p.id);
+    s += kv(40, 232, l.batch, ct.batch) + kv(310, 232, l.qty, num(ct.quantity || 0) + ' ' + l.pcs);
+    var y0 = 276;
+    s += '<rect x="40" y="' + y0 + '" width="515" height="26" rx="4" fill="' + c + '"/>';
+    s += tx(50, y0 + 17, l.test, { size: 9.5, weight: 700, fill: '#fff' }) + tx(255, y0 + 17, l.req, { size: 9.5, weight: 700, fill: '#fff' }) +
+      tx(385, y0 + 17, l.result, { size: 9.5, weight: 700, fill: '#fff' }) + tx(545, y0 + 17, l.status, { size: 9.5, weight: 700, fill: '#fff', anchor: 'end' });
+    p.tests.forEach(function (t, i) {
+      var y = y0 + 26 + i * 36, j = judge(t);
+      var col = j === 'pass' ? '#1F7A52' : j === 'fail' ? '#B3362A' : '#7A8896';
+      var word = j === 'pass' ? l.pass : j === 'fail' ? l.fail : '—';
+      var w = j === 'pass' ? 58 : j === 'fail' ? 74 : 40;
+      s += '<line x1="40" y1="' + (y + 36) + '" x2="555" y2="' + (y + 36) + '" stroke="' + RULE + '"/>';
+      s += tx(50, y + 22, tname(t), { size: 11.5, weight: 600 });
+      s += tx(255, y + 22, reqText(t), { size: 11.5, fill: GREY });
+      s += tx(385, y + 22, (t.value === null || isNaN(t.value) ? '—' : num(t.value) + ' ' + t.unit), { size: 11.5, weight: 600 });
+      s += '<rect x="' + (545 - w) + '" y="' + (y + 9) + '" width="' + w + '" height="19" rx="9.5" fill="' + col + '"/>';
+      s += tx(545 - w / 2, y + 22, word, { size: 8.5, weight: 700, fill: '#fff', anchor: 'middle', spacing: .6 });
+    });
+    var yb = y0 + 26 + p.tests.length * 36 + 28, o = overall(p);
+    var fg = o === 'pass' ? '#1F7A52' : o === 'fail' ? '#B3362A' : '#5B6B79';
+    var bg = o === 'pass' ? '#E7F4EC' : o === 'fail' ? '#FBEAE7' : '#EEF1F4';
+    var msg = o === 'pass' ? l.allPass : o === 'fail' ? l.someFail : l.incomplete;
+    var word2 = o === 'pass' ? l.pass : o === 'fail' ? l.fail : l.incompleteWord;
+    s += '<rect x="40" y="' + yb + '" width="515" height="76" rx="8" fill="' + bg + '" stroke="' + fg + '" stroke-width="1.2"/>';
+    wrap(msg, 46).forEach(function (ln, i) { s += tx(58, yb + 32 + i * 17, ln, { size: 12, weight: 600, fill: INK }); });
+    s += tx(537, yb + 47, word2, { size: o === 'none' ? 20 : 26, weight: 700, fill: fg, anchor: 'end', spacing: 1 });
+    s += '<line x1="40" y1="716" x2="250" y2="716" stroke="' + INK + '"/>';
+    s += tx(40, 732, ct.signedBy, { size: 12, weight: 600 }) + tx(40, 747, ct.signerTitle, { size: 10, fill: GREY }) + tx(40, 761, l.signedBy + ' · ' + ct.date, { size: 9, fill: LIGHT });
+    s += docFoot();
+    return svgWrap(s);
+  }
+
+  function quoteLines() {
+    var q = state.quote;
+    return state.products.filter(function (p) { return Number(q.qty[p.id]) > 0; }).map(function (p) { return { p: p, qty: Number(q.qty[p.id]), amount: Number(q.qty[p.id]) * p.price }; });
+  }
+  function quoteTotals() {
+    var lines = quoteLines(), sub = lines.reduce(function (a, b) { return a + b.amount; }, 0);
+    var d = sub * (Number(state.quote.discountPct) || 0) / 100;
+    return { lines: lines, sub: sub, disc: d, total: sub - d };
+  }
+  function docQuote() {
+    var l = L(), c = state.brand.color, q = state.quote, T = quoteTotals();
+    var cu = state.customers.filter(function (x) { return x.id === q.customer; })[0] || state.customers[0];
+    var s = docHead();
+    s += tx(40, 150, l.quoteTitle, { size: 22, weight: 700, fill: c, spacing: 1.5 });
+    s += tx(555, 140, l.quoteNo + ' ' + q.number, { size: 10.5, weight: 600, anchor: 'end' });
+    s += tx(555, 156, l.date + ': ' + q.date, { size: 10.5, fill: GREY, anchor: 'end' });
+    s += kv(40, 190, l.preparedFor, cu.name);
+    s += tx(40, 224, cu.contact, { size: 10.5, fill: GREY }) + tx(40, 238, es() ? (COUNTRY_ES[cu.country] || cu.country) : cu.country, { size: 10.5, fill: GREY });
+    s += kv(310, 190, l.delivery, q.incoterm + ' · ' + INCO[q.incoterm][state.language]);
+    s += tx(310, 224, l.paymentT + ': ' + PAY[q.payment][state.language], { size: 10.5, fill: GREY });
+    var y0 = 262;
+    s += '<rect x="40" y="' + y0 + '" width="515" height="26" rx="4" fill="' + c + '"/>';
+    s += tx(50, y0 + 17, l.item, { size: 9.5, weight: 700, fill: '#fff' }) + tx(104, y0 + 17, l.desc, { size: 9.5, weight: 700, fill: '#fff' }) +
+      tx(352, y0 + 17, l.qtyShort, { size: 9.5, weight: 700, fill: '#fff', anchor: 'end' }) + tx(452, y0 + 17, l.unitPrice, { size: 9.5, weight: 700, fill: '#fff', anchor: 'end' }) +
+      tx(545, y0 + 17, l.amount, { size: 9.5, weight: 700, fill: '#fff', anchor: 'end' });
+    if (!T.lines.length) s += tx(297, y0 + 60, l.noItems, { size: 11.5, fill: GREY, anchor: 'middle' });
+    T.lines.forEach(function (r, i) {
+      var y = y0 + 26 + i * 32;
+      s += '<line x1="40" y1="' + (y + 32) + '" x2="555" y2="' + (y + 32) + '" stroke="' + RULE + '"/>';
+      s += tx(50, y + 20, r.p.id, { size: 11, weight: 600 }) + tx(104, y + 20, pname(r.p).replace(' ' + r.p.id, ''), { size: 11 }) +
+        tx(352, y + 20, num(r.qty), { size: 11, anchor: 'end' }) + tx(452, y + 20, money(r.p.price), { size: 11, anchor: 'end' }) + tx(545, y + 20, money(r.amount), { size: 11, weight: 600, anchor: 'end' });
+    });
+    var yt = y0 + 26 + Math.max(T.lines.length, 1) * 32 + 22;
+    s += tx(452, yt, l.subtotal, { size: 11, fill: GREY, anchor: 'end' }) + tx(545, yt, money(T.sub), { size: 11, anchor: 'end' });
+    s += tx(452, yt + 20, l.discount + ' (' + num(q.discountPct || 0) + '%)', { size: 11, fill: GREY, anchor: 'end' }) + tx(545, yt + 20, '− ' + money(T.disc), { size: 11, anchor: 'end' });
+    s += '<line x1="330" y1="' + (yt + 32) + '" x2="555" y2="' + (yt + 32) + '" stroke="' + c + '" stroke-width="1.5"/>';
+    s += tx(452, yt + 54, l.total, { size: 12, weight: 700, anchor: 'end' }) + tx(545, yt + 54, money(T.total), { size: 15, weight: 700, fill: c, anchor: 'end' });
+    s += tx(40, 760, l.validUntil + ' ' + addDays(q.date, q.validityDays) + ' (' + num(q.validityDays || 0) + ' ' + l.days + ')', { size: 10.5, fill: GREY });
+    s += docFoot();
+    return svgWrap(s);
+  }
+
+  function docChecklist() {
+    var l = L(), c = state.brand.color, p = curProduct(), items = checkItems();
+    var done = items.filter(isDone).length;
+    var s = docHead();
+    s += tx(40, 150, l.checkTitle, { size: 22, weight: 700, fill: c, spacing: 1.5 });
+    s += tx(555, 150, l.date + ': ' + TODAY, { size: 10.5, fill: GREY, anchor: 'end' });
+    s += kv(40, 186, l.market, MARKETS[state.checklist.market][state.language]) + kv(310, 186, l.product, pname(p));
+    var pct = items.length ? done / items.length : 0;
+    s += '<rect x="40" y="236" width="515" height="10" rx="5" fill="#E3E8ED"/>';
+    if (pct > 0) s += '<rect x="40" y="236" width="' + Math.max(10, 515 * pct).toFixed(1) + '" height="10" rx="5" fill="' + c + '"/>';
+    s += tx(555, 266, done + ' / ' + items.length + ' ' + l.progress, { size: 10.5, weight: 600, fill: GREY, anchor: 'end' });
+    var y = 300;
+    items.forEach(function (it) {
+      var txt = it.auto ? l.fromReport : it[state.language], ok = isDone(it), lines = wrap(txt, 74);
+      s += '<rect x="42" y="' + (y - 12) + '" width="17" height="17" rx="4" fill="' + (ok ? c : '#fff') + '" stroke="' + (ok ? c : '#9AA8B5') + '" stroke-width="1.4"/>';
+      if (ok) s += '<path d="M46 ' + (y - 3.5) + ' l4 4 l6 -8" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>';
+      lines.forEach(function (ln, i) { s += tx(72, y + i * 15, ln, { size: 11.5, fill: INK }); });
+      var h = 24 + (lines.length - 1) * 15;
+      s += '<line x1="40" y1="' + (y + h - 12) + '" x2="555" y2="' + (y + h - 12) + '" stroke="' + RULE + '"/>';
+      y += h + 12;
+    });
+    s += docFoot(l.checkNote);
+    return svgWrap(s);
+  }
+  function currentSvg() {
+    return state.template === 'quote' ? docQuote() : state.template === 'checklist' ? docChecklist() : docCertificate();
+  }
+
+  /* ---------- data tree ---------- */
+  function isPrim(x) { return x === null || typeof x !== 'object'; }
+  function fmtPrim(x) {
+    if (typeof x === 'string' && x.indexOf('data:image') === 0) return { s: '"(uploaded logo, ' + Math.max(1, Math.round(x.length * 0.75 / 1024)) + ' KB)"', c: 's' };
+    if (typeof x === 'string') return { s: JSON.stringify(x), c: 's' };
+    if (typeof x === 'number') return { s: String(x), c: 'n' };
+    return { s: String(x), c: 'b' };
+  }
+  function inlineStr(x) {
+    if (Array.isArray(x)) return '[' + x.map(function (i) { return isPrim(i) ? fmtPrim(i).s : inlineStr(i); }).join(', ') + ']';
+    return '{ ' + Object.keys(x).map(function (k) { var v = x[k]; return '"' + k + '": ' + (isPrim(v) ? fmtPrim(v).s : inlineStr(v)); }).join(', ') + ' }';
+  }
+  function canInline(x) {
+    if (isPrim(x)) return true;
+    var vals = Array.isArray(x) ? x : Object.keys(x).map(function (k) { return x[k]; });
+    return vals.length <= 7 && vals.every(isPrim) && inlineStr(x).length < 96;
+  }
+  function build(val, p, d, key, comma, out) {
+    if (canInline(val)) {
+      var f = isPrim(val) ? fmtPrim(val) : { s: inlineStr(val), c: 'o' };
+      out.push({ p: p, d: d, k: key, v: f.s + comma, c: f.c });
+      return;
+    }
+    var isArr = Array.isArray(val);
+    out.push({ p: p, d: d, k: key, v: isArr ? '[' : '{', c: 'o' });
+    var entries = isArr ? val.map(function (x, i) { return [i, x]; }) : Object.keys(val).map(function (k) { return [k, val[k]]; });
+    entries.forEach(function (e, i) { build(e[1], p + '.' + e[0], d + 1, isArr ? null : e[0], i < entries.length - 1 ? ',' : '', out); });
+    out.push({ p: p + '.~', d: d, k: null, v: (isArr ? ']' : '}') + comma, c: 'o' });
+  }
+  function renderTree() {
+    var out = [];
+    build(state, 'root', 0, null, '', out);
+    var map = {}, html = '';
+    out.forEach(function (r) {
+      var text = (r.k === null ? '' : r.k + ': ') + r.v;
+      map[r.p] = text;
+      var hit = prevMap && prevMap[r.p] !== text ? ' hit' : '';
+      html += '<div class="ln' + hit + '" style="--d:' + r.d + '" data-p="' + esc(r.p) + '">' +
+        (r.k === null ? '' : '<span class="k">"' + esc(r.k) + '"</span><span class="pu">: </span>') + '<span class="' + r.c + '">' + esc(r.v) + '</span></div>';
+    });
+    var box = $('tree');
+    box.innerHTML = html;
+    prevMap = map;
+    var first = box.querySelector('.hit');
+    if (first) {
+      var top = first.offsetTop, h = box.clientHeight;
+      if (top < box.scrollTop + 20 || top > box.scrollTop + h - 40) box.scrollTop = Math.max(0, top - h / 3);
+      setTimeout(function () { box.querySelectorAll('.hit').forEach(function (e) { e.classList.remove('hit'); }); }, 900);
+    }
+  }
+
+  /* ---------- controls ---------- */
+  function productSelect(label) {
+    return '<label class="f"><span>' + label + '</span><select data-path="selectedProduct">' +
+      state.products.map(function (p) { return '<option value="' + esc(p.id) + '"' + (p.id === state.selectedProduct ? ' selected' : '') + '>' + esc(p.name + ' ' + p.id) + '</option>'; }).join('') + '</select></label>';
+  }
+  function ctlBrand() {
+    var lg = state.brand.logo;
+    return '<details class="grp" id="brandBox"' + (brandOpen ? ' open' : '') + '><summary>Company and logo</summary>' +
+      '<label class="f"><span>Company name</span><input type="text" data-path="company.name" value="' + esc(state.company.name) + '" autocomplete="off"></label>' +
+      '<div class="row2"><label class="f"><span>Initials</span><input type="text" maxlength="3" data-path="brand.logo.initials" value="' + esc(lg.initials) + '" autocomplete="off"></label>' +
+      '<div class="f"><span>Logo image</span><div class="btns"><label class="btn ghost" for="logoFile">Upload logo</label>' +
+      '<input type="file" id="logoFile" accept="image/*" hidden>' +
+      (lg.mode === 'image' ? '<button type="button" class="btn ghost" data-act="monogram">Use initials</button>' : '') + '</div></div></div>' +
+      '<div class="f"><span>Brand color</span><div class="sw">' +
+      COLORS.map(function (col) { return '<button type="button" data-color="' + col + '" style="background:' + col + '" aria-label="Color ' + col + '" aria-pressed="' + (state.brand.color === col) + '"></button>'; }).join('') +
+      '</div></div></details>';
+  }
+  function ctlCertificate() {
+    var p = curProduct(), ct = state.certificate, pi = state.products.indexOf(p);
+    var h = '<details class="grp" open><summary>Test report</summary>' + productSelect('Product') +
+      '<label class="f"><span>Batch number</span><input type="text" data-path="certificate.batch" value="' + esc(ct.batch) + '" autocomplete="off"></label>' +
+      '<label class="f"><span>Quantity tested</span><input type="number" inputmode="numeric" min="0" data-type="number" data-path="certificate.quantity" value="' + esc(ct.quantity) + '"></label>' +
+      '<label class="f"><span>Signed by</span><input type="text" data-path="certificate.signedBy" value="' + esc(ct.signedBy) + '" autocomplete="off"></label>' +
+      '<label class="f"><span>Job title</span><input type="text" data-path="certificate.signerTitle" value="' + esc(ct.signerTitle) + '" autocomplete="off"></label></details>' +
+      '<details class="grp" open><summary>Measured results</summary>';
+    p.tests.forEach(function (t, ti) {
+      h += '<div class="testrow"><label class="f"><span>' + esc(t.name) + ' (' + esc(reqText(t)) + ')</span>' +
+        '<input type="number" inputmode="decimal" step="any" data-type="number" data-path="products.' + pi + '.tests.' + ti + '.value" value="' + (t.value === null ? '' : esc(t.value)) + '"></label>' +
+        '<span class="chip none" data-chip="' + ti + '"></span></div>';
+    });
+    return h + '<p class="note">Type a value outside the limit and the row, the stamp and the checklist change.</p></details>';
+  }
+  function ctlQuote() {
+    var q = state.quote;
+    var h = '<details class="grp" open><summary>Quote</summary>' +
+      '<label class="f"><span>Customer</span><select data-path="quote.customer">' +
+      state.customers.map(function (c) { return '<option value="' + c.id + '"' + (c.id === q.customer ? ' selected' : '') + '>' + esc(c.name + ' · ' + c.country) + '</option>'; }).join('') + '</select></label>';
+    state.products.forEach(function (p) {
+      h += '<div class="step"><div class="nm">' + esc(p.name + ' ' + p.id) + '<small>USD ' + money(p.price) + ' each</small></div>' +
+        '<div class="stepper"><button type="button" data-step="quote.qty.' + p.id + '" data-delta="-1" aria-label="Fewer ' + esc(p.name) + '">−</button>' +
+        '<output id="qv-' + p.id + '">' + num(q.qty[p.id] || 0) + '</output>' +
+        '<button type="button" data-step="quote.qty.' + p.id + '" data-delta="1" aria-label="More ' + esc(p.name) + '">+</button></div></div>';
+    });
+    h += '</details><details class="grp" open><summary>Terms</summary>' +
+      '<label class="f"><span>Discount (%)</span><input type="number" inputmode="decimal" min="0" max="100" step="any" data-type="number" data-path="quote.discountPct" value="' + esc(q.discountPct) + '"></label>' +
+      '<label class="f"><span>Delivery terms</span><select data-path="quote.incoterm">' +
+      Object.keys(INCO).map(function (k) { return '<option value="' + k + '"' + (k === q.incoterm ? ' selected' : '') + '>' + k + ' · ' + INCO[k].en + '</option>'; }).join('') + '</select></label>' +
+      '<label class="f"><span>Payment</span><select data-path="quote.payment">' +
+      Object.keys(PAY).map(function (k) { return '<option value="' + k + '"' + (k === q.payment ? ' selected' : '') + '>' + PAY[k].en + '</option>'; }).join('') + '</select></label>' +
+      '<label class="f"><span>Valid for (days)</span><input type="number" inputmode="numeric" min="1" data-type="number" data-path="quote.validityDays" value="' + esc(q.validityDays) + '"></label></details>';
+    return h;
+  }
+  function ctlChecklist() {
+    var items = checkItems();
+    var h = '<details class="grp" open><summary>Checklist</summary><div class="f"><span>Target market</span><div class="seg" role="group" aria-label="Target market">' +
+      Object.keys(MARKETS).map(function (k) { return '<button type="button" data-set="checklist.market" data-val="' + k + '" aria-pressed="' + (state.checklist.market === k) + '">' + k + '</button>'; }).join('') + '</div></div>' +
+      productSelect('Product') + '<div id="checkList">';
+    items.forEach(function (it) {
+      var label = it.auto ? L().fromReport : it[state.language];
+      h += '<label class="chk"><input type="checkbox" ' + (it.auto ? 'disabled data-auto="1" ' : 'data-done="' + it.id + '" ') + (isDone(it) ? 'checked' : '') + '><span>' + esc(label) + (it.auto ? '<small>Ticks itself from the Test report tab</small>' : '') + '</span></label>';
+    });
+    return h + '</div><p class="note">Electrical items appear only for products marked electrical in the data.</p></details>';
+  }
+  function renderControls() {
+    var body = state.template === 'quote' ? ctlQuote() : state.template === 'checklist' ? ctlChecklist() : ctlCertificate();
+    $('controls').innerHTML = ctlBrand() + body + '<button type="button" class="btn ghost reset" data-act="reset">Reset the example</button>';
+    syncChips();
+  }
+  function syncChips() {
+    var p = curProduct();
+    document.querySelectorAll('[data-chip]').forEach(function (el) {
+      var j = judge(p.tests[Number(el.getAttribute('data-chip'))]);
+      el.className = 'chip ' + j; el.textContent = j === 'pass' ? 'PASS' : j === 'fail' ? 'FAIL' : '—';
+    });
+  }
+  function syncChecks() {
+    var items = checkItems();
+    document.querySelectorAll('#checkList input').forEach(function (el, i) { if (items[i]) el.checked = isDone(items[i]); });
+  }
+  function syncToggles() {
+    document.querySelectorAll('[data-set]').forEach(function (b) {
+      var v = getPath(state, b.getAttribute('data-set'));
+      b.setAttribute('aria-pressed', String(v === b.getAttribute('data-val')));
+    });
+  }
+  function refresh() {
+    $('paper').innerHTML = currentSvg();
+    syncToggles(); syncChips(); syncChecks();
+    renderTree();
+  }
+
+  /* ---------- events ---------- */
+  var STRUCT = { 'selectedProduct': 1, 'checklist.market': 1, 'template': 1, 'language': 1 };
+  function setValue(path, val) {
+    setPath(state, path, val);
+    if (STRUCT[path]) renderControls();
+    refresh();
+  }
+  var app = $('app');
+  app.addEventListener('toggle', function (e) { if (e.target.id === 'brandBox') brandOpen = e.target.open; }, true);
+  function onField(e) {
+    var el = e.target, path = el.getAttribute && el.getAttribute('data-path');
+    if (path) {
+      var val = el.value;
+      if (el.getAttribute('data-type') === 'number') {
+        val = val === '' ? null : Number(val);
+        if (path === 'quote.discountPct' && val !== null) val = Math.min(100, Math.max(0, val));
+      }
+      if (getPath(state, path) === val) return;
+      setValue(path, val);
+      return;
+    }
+    if (el.id === 'logoFile') {
+      var f = el.files && el.files[0];
+      if (f) loadLogo(f);
+      el.value = '';
+      return;
+    }
+    var did = el.getAttribute && el.getAttribute('data-done');
+    if (did) {
+      var arr = state.checklist.done, i = arr.indexOf(did);
+      if (el.checked && i < 0) arr.push(did);
+      if (!el.checked && i >= 0) arr.splice(i, 1);
+      refresh();
+    }
+  }
+  app.addEventListener('input', onField);
+  app.addEventListener('change', onField);
+  app.addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (!b) return;
+    var set = b.getAttribute('data-set');
+    if (set) {
+      var v = b.getAttribute('data-val');
+      if (getPath(state, set) !== v) setValue(set, v);
+      return;
+    }
+    var step = b.getAttribute('data-step');
+    if (step) {
+      var cur = Number(getPath(state, step)) || 0, nv = Math.max(0, cur + Number(b.getAttribute('data-delta')));
+      setPath(state, step, nv);
+      var out = $('qv-' + step.split('.')[2]); if (out) out.textContent = String(nv);
+      refresh();
+      return;
+    }
+    var col = b.getAttribute('data-color');
+    if (col) {
+      state.brand.color = col;
+      document.querySelectorAll('[data-color]').forEach(function (x) { x.setAttribute('aria-pressed', String(x.getAttribute('data-color') === col)); });
+      refresh();
+      return;
+    }
+    var act = b.getAttribute('data-act');
+    if (act === 'monogram') { state.brand.logo.mode = 'monogram'; state.brand.logo.image = null; renderControls(); refresh(); }
+    if (act === 'reset') { state = initial(); prevMap = null; renderControls(); refresh(); say('Example reset.'); }
+  });
+
+  function loadLogo(file) {
+    if (file.size > 6 * 1024 * 1024) { say('That image is over 6 MB. Pick a smaller one.'); return; }
+    var fr = new FileReader();
+    fr.onload = function () {
+      var img = new Image();
+      img.onload = function () {
+        var max = 240, w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+        if (!w || !h) { w = max; h = max; }
+        var k = Math.min(1, max / Math.max(w, h)), cw = Math.max(1, Math.round(w * k)), ch = Math.max(1, Math.round(h * k));
+        var cv = document.createElement('canvas'); cv.width = cw; cv.height = ch;
+        cv.getContext('2d').drawImage(img, 0, 0, cw, ch);
+        state.brand.logo.mode = 'image';
+        state.brand.logo.image = cv.toDataURL('image/png');
+        renderControls(); refresh(); say('Logo added. It is stored in the data tree and drawn on the document.');
+      };
+      img.onerror = function () { say('That file could not be read as an image.'); };
+      img.src = fr.result;
+    };
+    fr.onerror = function () { say('That file could not be read.'); };
+    fr.readAsDataURL(file);
+  }
+
+  /* ---------- downloads ---------- */
+  function say(msg) { $('status').textContent = msg; }
+  function baseName() {
+    var t = state.template;
+    return t === 'quote' ? state.quote.number : t === 'checklist' ? 'checklist-' + state.checklist.market + '-' + curProduct().id : state.certificate.number;
+  }
+  function toPng(svg) {
+    return new Promise(function (res, rej) {
+      var img = new Image();
+      img.onload = function () {
+        var c = document.createElement('canvas'); c.width = 1190; c.height = 1684;
+        var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(img, 0, 0, c.width, c.height);
+        res(c.toDataURL('image/png'));
+      };
+      img.onerror = function () { rej(new Error('render')); };
+      img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+    });
+  }
+  function saveErr(e) {
+    var code = e && e.code;
+    if (code === 'declined') say('Save cancelled.');
+    else if (code === 'rate_limited') say('A save prompt is already open. Answer it, then try again.');
+    else say('Saving a file is not available in this view.');
+  }
+  var MIME = { pdf: 'application/pdf', json: 'application/json', svg: 'image/svg+xml' };
+  async function saveFile(name, data) {
+    if (downloads) {
+      try { await downloads.save({ filename: name, data: data }); say('Saved ' + name + '.'); } catch (e) { saveErr(e); }
+      return;
+    }
+    try {
+      var ext = name.split('.').pop();
+      var blob = data instanceof Blob ? data : new Blob([data], { type: MIME[ext] || 'application/octet-stream' });
+      var url = URL.createObjectURL(blob), a = document.createElement('a');
+      a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+      say('Saved ' + name + '.');
+    } catch (e) { say('The file could not be saved. Try again.'); }
+  }
+  $('dlPdf').addEventListener('click', async function () {
+    var btn = this; btn.disabled = true; say('Preparing the PDF…');
+    try {
+      var svg = currentSvg();
+      if (window.jspdf && window.jspdf.jsPDF) {
+        var png = await toPng(svg);
+        var pdf = new window.jspdf.jsPDF({ unit: 'pt', format: 'a4', compress: true });
+        pdf.addImage(png, 'PNG', 0, 0, 595.28, 841.89);
+        await saveFile(baseName() + '.pdf', pdf.output('arraybuffer'));
+      } else {
+        await saveFile(baseName() + '.svg', svg);
+      }
+    } catch (e) { say('The document could not be prepared. Try again.'); }
+    btn.disabled = false;
+  });
+  $('dlJson').addEventListener('click', function () { saveFile('document-data.json', JSON.stringify(state, null, 2)); });
+
+  /* ---------- start ---------- */
+  renderControls();
+  refresh();
+  (async function () {
+    try { downloads = window.claude ? await window.claude.use('downloads') : null; } catch (e) { downloads = null; }
+  })();
+})();
+</script>
+
+</body>
+</html>
